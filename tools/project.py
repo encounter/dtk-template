@@ -979,7 +979,7 @@ def generate_build_ninja(
                 pch_out_abs_path = Path(get_pch_out_path(config, pch))
                 # Add appropriate language flag if it doesn't exist already
                 cflags = pch["cflags"]
-                if not any(flag.startswith("-lang") for flag in cflags):
+                if not any(flag.lower().startswith("-lang") for flag in cflags):
                     if file_is_cpp(src_path):
                         cflags.insert(0, "-lang=c++")
                     else:
@@ -1015,8 +1015,8 @@ def generate_build_ninja(
 
             # Add appropriate language flag if it doesn't exist already
             # Added directly to the source so it flows to other generation tasks
-            if not any(flag.startswith("-lang") for flag in cflags) and not any(
-                flag.startswith("-lang") for flag in extra_cflags
+            if not any(flag.lower().startswith("-lang") for flag in cflags) and not any(
+                flag.lower().startswith("-lang") for flag in extra_cflags
             ):
                 # Ensure extra_cflags is a unique instance,
                 # and insert into there to avoid modifying shared sets of flags
@@ -1070,11 +1070,7 @@ def generate_build_ninja(
             if obj.ctx_path is not None:
                 include_dirs = []
                 for flag in all_cflags:
-                    if (
-                        flag.startswith("-i ")
-                        or flag.startswith("-I ")
-                        or flag.startswith("-I+")
-                    ):
+                    if flag.lower().startswith(("-i ", "-i+")):
                         include_dirs.append(flag[3:])
                 includes = " ".join([f"-I {d}" for d in include_dirs])
                 excludes = " ".join([f"-x {d}" for d in config.context_exclude_globs])
@@ -1716,25 +1712,20 @@ def generate_objdiff_config(
 
         # Filter out include directories
         def keep_flag(flag):
-            return (
-                not flag.startswith("-i ")
-                and not flag.startswith("-i-")
-                and not flag.startswith("-I ")
-                and not flag.startswith("-I+")
-                and not flag.startswith("-I-")
-            )
+            return not flag.lower().startswith(("-i ", "-i+", "-i-"))
 
         all_cflags = list(
             filter(keep_flag, obj.options["cflags"] + obj.options["extra_cflags"])
         )
         reverse_fn_order = False
         for flag in all_cflags:
-            if not flag.startswith("-inline "):
+            if not flag.lower().startswith("-inline "):
                 continue
             for value in flag.split(" ")[1].split(","):
-                if value == "deferred":
+                value_lower = value.lower()
+                if value_lower == "deferred":
                     reverse_fn_order = True
-                elif value == "nodeferred":
+                elif value_lower == "nodeferred":
                     reverse_fn_order = False
 
         compiler_version = COMPILER_MAP.get(obj.options["mw_version"])
@@ -1835,12 +1826,11 @@ def generate_compile_commands(
     # The following code attempts to convert mwcc flags to clang flags
     # for use with clangd.
 
-    # Flags to ignore explicitly
+    # Flags to ignore explicitly (matched case-insensitively)
     CFLAG_IGNORE: Set[str] = {
         # Search order modifier
         # Has a different meaning to Clang, and would otherwise
         # be picked up by the include passthrough prefix
-        "-I-",
         "-i-",
     }
     CFLAG_IGNORE_PREFIX: Tuple[str, ...] = (
@@ -1851,21 +1841,19 @@ def generate_compile_commands(
     # Flags to replace
     CFLAG_REPLACE: Dict[str, str] = {}
     CFLAG_REPLACE_PREFIX: Tuple[Tuple[str, str], ...] = (
-        # Includes
+        # Includes (matched case-insensitively, argument case preserved)
         ("-i ", "-I"),
-        ("-I ", "-I"),
-        ("-I+", "-I"),
-        # Defines
+        ("-i+", "-I"),
+        # Defines (matched case-insensitively, argument case preserved)
         ("-d ", "-D"),
-        ("-D ", "-D"),
-        ("-D+", "-D"),
+        ("-d+", "-D"),
     )
 
-    # Flags with a finite set of options
+    # Flags with a finite set of options (keys and option values matched case-insensitively)
     CFLAG_REPLACE_OPTIONS: Tuple[Tuple[str, Dict[str, Tuple[str, ...]]], ...] = (
         # Exceptions
         (
-            "-Cpp_exceptions",
+            "-cpp_exceptions",
             {
                 "off": ("-fno-cxx-exceptions",),
                 "on": ("-fcxx-exceptions",),
@@ -1873,7 +1861,7 @@ def generate_compile_commands(
         ),
         # RTTI
         (
-            "-RTTI",
+            "-rtti",
             {
                 "off": ("-fno-rtti",),
                 "on": ("-frtti",),
@@ -1948,7 +1936,7 @@ def generate_compile_commands(
 
             # Determine whether a flag should be ignored.
             def should_ignore(flag: str) -> bool:
-                return flag_match(flag, CFLAG_IGNORE, CFLAG_IGNORE_PREFIX)
+                return flag_match(flag.lower(), CFLAG_IGNORE, CFLAG_IGNORE_PREFIX)
 
             # Determine whether a flag should be passed through.
             def should_passthrough(flag: str) -> bool:
@@ -1956,22 +1944,27 @@ def generate_compile_commands(
 
             # Attempts replacement for the given flag.
             def try_replace(flag: str) -> bool:
-                replacement = CFLAG_REPLACE.get(flag)
+                flag_lower = flag.lower()
+                replacement = CFLAG_REPLACE.get(flag_lower)
                 if replacement is not None:
                     cflags.append(replacement)
                     return True
 
                 for prefix, replacement in CFLAG_REPLACE_PREFIX:
-                    if flag.startswith(prefix):
-                        cflags.append(flag.replace(prefix, replacement, 1))
+                    if flag_lower.startswith(prefix):
+                        cflags.append(replacement + flag[len(prefix) :])
                         return True
 
                 for prefix, options in CFLAG_REPLACE_OPTIONS:
-                    if not flag.startswith(prefix):
+                    if not flag_lower.startswith(prefix):
+                        continue
+
+                    rest = flag_lower[len(prefix) :]
+                    if not rest or rest[0] not in ("=", " ", "\t"):
                         continue
 
                     # "-lang c99" and "-lang=c99" are both generally valid option forms
-                    option = flag.removeprefix(prefix).removeprefix("=").lstrip()
+                    option = rest.removeprefix("=").lstrip()
                     replacements = options.get(option)
                     if replacements is not None:
                         cflags.extend(replacements)
