@@ -4,7 +4,6 @@ This repository includes [.github.example/workflows/build.yml](/.github.example/
 
 - [Build Repository](#build-repository)
 - [Workflow](#workflow)
-- [decomp.dev](#decompdev)
 
 ## Build Repository
 
@@ -36,11 +35,3 @@ This repository will be used to build and store the CI build container.
 4. Commit and push the changes to your repository.
 
 If everything is set up correctly, the workflow will build all versions on every push or pull request.
-
-## decomp.dev
-
-Once the build workflow is running on the main branch, you can add your game to <https://decomp.dev>.
-
-Visit <https://decomp.dev/manage/new>, select your GitHub repository and fill out the required fields.
-
-If you have questions or issues, try asking in the [GC/Wii Decompilation Discord](https://discord.gg/hKx3FJJgrV) #decomp.dev channel.
